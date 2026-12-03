@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {deriveLegacyTimeline,projectLegacyGoal} from './legacy-financial.mjs';
+const fixture={initValue:1000,initLiq:100,cfg:{budget:200,target:200,minInvest:100},months:[{label:'Jan',observed:1250,real:true,rInvest:100,rToLiq:100,rFromLiq:0,rDeposit:200},{label:'Feb',observed:1100,real:true,rInvest:250,rToLiq:0,rFromLiq:50,rDeposit:200}]};
+const out=deriveLegacyTimeline(fixture);
+assert.equal(out.rows[0].patr,1550);assert.equal(out.rows[0].perf,250);
+assert.equal(out.rows[1].patr,1500);assert.equal(out.rows[1].perf,-250);
+assert.equal(out.contributed,1500);assert.equal(out.profit,0);assert.equal(out.estimated,false);
+const p=deriveLegacyTimeline({initValue:1000,initLiq:100,cfg:fixture.cfg,months:[{observed:1250},{observed:1100}]});
+assert.equal(p.rows[0].invest,100);assert.equal(p.rows[0].toLiq,100);assert.equal(p.rows[1].fromLiq,200);assert.equal(p.rows[1].shortfall,50);assert.equal(p.estimated,true);
+assert.equal(projectLegacyGoal(1000,100,0,1200),2);assert.equal(projectLegacyGoal(1000,0,0,1200),null);
+assert.throws(()=>deriveLegacyTimeline({...fixture,cfg:{...fixture.cfg,minInvest:201}}));
+console.log('PASS: real cashflows, legacy suggestions, projection, invalid rules');
