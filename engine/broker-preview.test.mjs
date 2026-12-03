@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {planBrokerSnapshot} from './broker-preview.mjs';
+const a='IE00B4ND3602',b='IE00BJ0KDR00',t='2026-01-01T10:00:00Z';
+const snap={asOf:t,total:100,positions:[{isin:a,qty:2,name:'Synthetic'}],prices:[{isin:a,currency:'EUR',price:50,timestampUtc:t}]};
+const holdings=[{isin:a,quantity:1,holding_id:'a',revision:2,payload:{}},{isin:b,quantity:1,holding_id:'b',revision:1,payload:{}},{isin:null,quantity:9,payload:{manual:true}}];
+const p=planBrokerSnapshot(snap,holdings,[]);
+assert.equal(p.changes.length,1);assert.equal(p.missing.length,1);assert.equal(p.manualPreserved,1);assert.equal(p.operations.length,2);assert.equal(p.canAutoApply,false);
+assert.throws(()=>planBrokerSnapshot({...snap,prices:[]},holdings,[]));
+assert.throws(()=>planBrokerSnapshot(snap,holdings,[{isin:a,currency:'EUR',price:50,quoted_at:'2026-01-02T10:00:00Z'}]));
+assert.throws(()=>planBrokerSnapshot(snap,holdings,[{isin:a,currency:'EUR',price:51,quoted_at:t}]));
+assert.throws(()=>planBrokerSnapshot({...snap,positions:[...snap.positions,...snap.positions]},holdings,[]));
+console.log('PASS: broker preview, manual positions, missing instruments, stale/incomplete/duplicate quotes');
