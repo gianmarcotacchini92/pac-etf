@@ -7,12 +7,18 @@ on:
       - 'src/**'
       - 'migration/**'
       - 'security/**'
+      - 'engine/**'
       - 'package*.json'
       - 'app.json'
       - 'tsconfig.json'
       - 'metro.config.js'
       - '.github/workflows/pac-v2-preview.yml'
   workflow_dispatch:
+    inputs:
+      stable_signing:
+        description: 'Build permanent signed APK (only after secrets and certificate are configured)'
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -65,21 +71,56 @@ jobs:
         with:
           name: pac-etf-package-lock
       - run: npm ci
+      - name: Prepare stable Android identity
+        if: github.event_name == 'workflow_dispatch' && inputs.stable_signing
+        run: |
+          node -e "const fs=require('fs');const a=require('./app.json');a.expo.android.package='it.pacetf.app';a.expo.name='PAC ETF';fs.writeFileSync('app.json',JSON.stringify(a,null,2))"
       - name: Generate Android project
         run: npx expo prebuild --platform android --no-install
       - name: Build standalone preview APK
         working-directory: android
         run: ./gradlew assembleRelease --no-daemon
+      - name: Permanently sign APK
+        if: github.event_name == 'workflow_dispatch' && inputs.stable_signing
+        env:
+          PAC_KEYSTORE: ${{ secrets.PAC_ANDROID_KEYSTORE_BASE64 }}
+          PAC_STORE_PASSWORD: ${{ secrets.PAC_ANDROID_STORE_PASSWORD }}
+          PAC_KEY_ALIAS: ${{ secrets.PAC_ANDROID_KEY_ALIAS }}
+          PAC_KEY_PASSWORD: ${{ secrets.PAC_ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$PAC_KEYSTORE" && test -n "$PAC_STORE_PASSWORD" && test -n "$PAC_KEY_ALIAS" && test -n "$PAC_KEY_PASSWORD"
+          test -s .github/pac-android-signing-cert.sha256
+          umask 077
+          KS="$RUNNER_TEMP/pac-etf.jks"
+          trap 'rm -f "$KS"' EXIT
+          printf '%s' "$PAC_KEYSTORE" | base64 --decode > "$KS"
+          BT=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          test -x "$BT"
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          "$BT" sign --ks "$KS" --ks-key-alias "$PAC_KEY_ALIAS" --ks-pass env:PAC_STORE_PASSWORD --key-pass env:PAC_KEY_PASSWORD --out "$RUNNER_TEMP/pac-etf-signed.apk" "$APK"
+          "$BT" verify --verbose --print-certs "$RUNNER_TEMP/pac-etf-signed.apk" > "$RUNNER_TEMP/pac-cert.txt"
+          EXPECTED=$(tr -d '[:space:]:' < .github/pac-android-signing-cert.sha256 | tr '[:upper:]' '[:lower:]')
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          ACTUAL=$(grep -E '^Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/pac-cert.txt" | awk '{print $NF}' | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          test "$ACTUAL" = "$EXPECTED"
+          test "$(grep -cE '^Signer #[0-9]+ certificate SHA-256 digest:' "$RUNNER_TEMP/pac-cert.txt")" -eq 1
+          mv "$RUNNER_TEMP/pac-etf-signed.apk" "$APK"
       - name: Verify bundle and APK
         run: |
           APK=android/app/build/outputs/apk/release/app-release.apk
           test -s "$APK"
           unzip -l "$APK" | grep -q 'assets/index.android.bundle'
           mkdir -p artifacts
-          cp "$APK" artifacts/pac-etf-v2-preview.apk
-          sha256sum artifacts/pac-etf-v2-preview.apk > artifacts/SHA256SUMS
+          BT=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          "$BT" verify --verbose --print-certs "$APK" > artifacts/signing-cert.txt
+          NAME=pac-etf-v2-preview.apk
+          if [ "${{ github.event_name == 'workflow_dispatch' && inputs.stable_signing }}" = "true" ]; then NAME=pac-etf-v2-stable.apk; fi
+          cp "$APK" "artifacts/$NAME"
+          (cd artifacts && sha256sum "$NAME" > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: pac-etf-android-preview
+          name: ${{ github.event_name == 'workflow_dispatch' && inputs.stable_signing && 'pac-etf-android-stable' || 'pac-etf-android-preview' }}
           path: artifacts/
           if-no-files-found: error
