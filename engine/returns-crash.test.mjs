@@ -7,3 +7,12 @@ const c=marketCorrection(a,1000,880,[{dd:-10,pct:40},{dd:-20,pct:60}]);assert.eq
 assert.equal(marketCorrection(a,1000,990,[{dd:-10,pct:25},{dd:-20,pct:50}]).allocationValid,false);
 assert.throws(()=>marketCorrection(a,1000,880,[{dd:-10,pct:40},{dd:-10,pct:60}]));
 console.log('PASS: returns, gaps, correction thresholds and reserve cap');
+
+const zeroStart={rows:[{perf:0,deposit:1000,patr:1000},{perf:100,deposit:0,patr:1100}]};
+const z=legacyReturns(zeroStart,0,['2026-01-01','2026-02-01']);
+assert.ok(Math.abs(z.twr-.1)<1e-9);
+assert.ok(Math.abs(z.twrAnnual-(1.1**6-1))<1e-9);
+assert.equal(z.twrPeriods,1);
+assert.equal(legacyReturns({rows:[{perf:0,deposit:1000,patr:1000}]},0,['2026-01-01']).twr,null);
+assert.equal(legacyReturns({rows:[{perf:-1000,deposit:0,patr:0},{perf:0,deposit:1000,patr:1000}]},1000,['2026-01-01','2026-02-01']).twr,null);
+console.log('PASS: zero initial capital, legacy annualization and undefined return bases');
