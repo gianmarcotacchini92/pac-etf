@@ -12,6 +12,7 @@ import MigrationCommit from './src/MigrationCommit';
 import HistoryChart,{AllocationChart} from './src/PortfolioCharts';
 import MonthEditor from './src/MonthEditor';
 import RuleEditor from './src/RuleEditor';
+import PeriodicBackup from './src/PeriodicBackup';
 import {legacyReturns,marketCorrection} from './engine/returns-crash.mjs';
 import {planBrokerSnapshot} from './engine/broker-preview.mjs';
 import {buildLegacyBatch} from './migration/legacy-batch.mjs';
@@ -95,6 +96,7 @@ export default function App(){
  {preview.conflicts.map((x:any)=><View key={x.month}>{panel(<>{title(x.month)}{x.entries.map((e:any)=><View key={e.source+':'+e.index}>{button((monthChoices[x.month]?.source===e.source&&monthChoices[x.month]?.index===e.index?'Selezionato: ':'')+e.source+' · '+euro(e.row.observed),()=>{setMonthChoices(v=>({...v,[x.month]:{source:e.source,index:e.index}}));setImportReady(null);},false,true)}</View>)}</>)}</View>)}
  {preview.invalid.length>0&&panel(<>{title('Record da correggere')}{preview.invalid.map((e:any,i:number)=><View key={i}>{text(e.source+' · riga '+(e.index+1)+' · '+String(e.row?.label??'data assente'),true)}</View>)}</>)}
  {panel(<>{text('Conflitti esaminati: '+resolved+'/'+preview.conflicts.length)}{button('Verifica piano di importazione',()=>void run(async()=>validateImport()),busy||!primary||resolved!==preview.conflicts.length||preview.invalid.length>0)}{importReady&&text('Piano valido: '+importReady.counts.months+' mesi, '+importReady.counts.holdings+' posizioni, '+importReady.counts.transactions+' movimenti, '+importReady.counts.archives+' archivi. Nessun dato trasmesso.')} {text('Prima di confermare, conserva il pacchetto cifrato e confronta i risultati con la vecchia app.',true)}</>)}</>}</>}
+ {mode==='account'&&session&&authorized&&<PeriodicBackup key={'periodic-'+session.user.id} owner={session.user.id} c={c} visible={tab==='Altro'}/>}
  </ScrollView>{!wide&&nav}</View></SafeAreaView>;
 }
 const styles=StyleSheet.create({wrap:{width:'100%',alignSelf:'center',padding:20,gap:16},panel:{flex:1,padding:20,borderWidth:1,borderRadius:22,gap:10},row:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:12},button:{paddingHorizontal:14,paddingVertical:12,borderRadius:12},nav:{flexDirection:'row',justifyContent:'space-around',padding:8,borderTopWidth:1},side:{width:190,padding:12,borderRightWidth:1,gap:8},navItem:{paddingVertical:12,paddingHorizontal:8,borderRadius:12,alignItems:'center'}});
