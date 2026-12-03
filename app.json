@@ -1,0 +1,16 @@
+{
+  "expo": {
+    "name": "PAC ETF 2.0 Preview",
+    "slug": "pac-etf-v2",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "package": "it.pacetf.preview",
+      "versionCode": 1
+    },
+    "web": {
+      "bundler": "metro"
+    }
+  }
+}
