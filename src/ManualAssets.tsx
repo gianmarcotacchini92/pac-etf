@@ -1,0 +1,44 @@
+import React,{useEffect,useRef,useState} from 'react';
+import {View,Text,TextInput,Pressable} from 'react-native';
+import * as Crypto from 'expo-crypto';
+import {client} from './client';
+import {euro,type Holding} from './read-model';
+type Theme={bg:string;panel:string;ink:string;muted:string;line:string;accent:string;accentInk:string;warn:string};
+type Values={name:string;quantity:string;average_price:string;price:string};
+type Request={p_request_id:string;p_operation_id:string;p_holding_id:string;p_expected:number;p_archived:boolean;p_values:Values|Record<string,never>};
+const empty:Values={name:'',quantity:'1',average_price:'',price:''};
+const err=(e:unknown)=>e instanceof Error?e.message:typeof e==='object'&&e&&'message' in e?String(e.message):String(e);
+export default function ManualAssets({holdings,c,onSaved,enabled}:{holdings:Holding[];c:Theme;onSaved:()=>Promise<void>;enabled:boolean}){
+ const [edit,setEdit]=useState<{id:string;revision:number}|null>(null),[values,setValues]=useState<Values>(empty),[archive,setArchive]=useState(false),[confirm,setConfirm]=useState(''),[busy,setBusy]=useState(false),[pending,setPending]=useState(false),[message,setMessage]=useState('');
+ const retry=useRef<Request|null>(null),live=useRef(true);
+ useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
+ const active=holdings.filter(h=>!h.archived&&h.payload.manual===true);
+ const archived=holdings.filter(h=>h.archived&&h.payload.manual===true).length;
+ function prepare(h?:Holding){setEdit({id:h?.holding_id??Crypto.randomUUID(),revision:h?.revision??0});setValues(h?{name:String(h.payload.name??''),quantity:String(h.quantity),average_price:h.average_price==null?'':String(h.average_price),price:String(h.payload.price??'')}:empty);setArchive(false);setConfirm('');setMessage('');retry.current=null;setPending(false);}
+ async function run(fn:()=>Promise<void>){if(busy)return;setBusy(true);setMessage('');try{await fn();}catch(e){if(live.current)setMessage(err(e));}finally{if(live.current)setBusy(false);}}
+ async function save(){if(!enabled||!edit)throw Error('Completa prima l’importazione');if(!retry.current){
+ const v={name:values.name.trim(),quantity:values.quantity.trim().replace(',','.'),average_price:values.average_price.trim().replace(',','.'),price:values.price.trim().replace(',','.')};
+ if(archive){if(confirm!=='ARCHIVIA'||edit.revision<1)throw Error('Conferma archiviazione');}
+ else if(!v.name||v.name.length>120||[v.quantity,v.average_price,v.price].some(x=>!/^\d{1,14}(\.\d{1,8})?$/.test(x))||Number(v.quantity)<=0||Number(v.price)<=0||Number(v.quantity)*Number(v.price)>=1e15)throw Error('Verifica i valori: nome, quantità, prezzo medio e prezzo attuale obbligatori');
+ retry.current={p_request_id:Crypto.randomUUID(),p_operation_id:Crypto.randomUUID(),p_holding_id:edit.id,p_expected:edit.revision,p_archived:archive,p_values:archive?{}:v};setPending(true);}
+ const r=await client.rpc('pac_v2_save_manual_asset',retry.current);if(r.error)throw r.error;if(r.data?.accepted!==1)throw Error('Ricevuta inattesa: ripeti la stessa richiesta');retry.current=null;if(live.current){setEdit(null);setPending(false);await onSaved();setMessage('Asset aggiornato. Revisioni precedenti conservate.');}}
+ const label=(s:string)=> <Text style={{color:c.ink,lineHeight:21}}>{s}</Text>;
+ const field={borderWidth:1,borderColor:c.line,borderRadius:12,padding:12,color:c.ink,backgroundColor:c.panel};
+ const btn=(s:string,fn:()=>void,disabled=false,secondary=false)=><Pressable disabled={busy||disabled} onPress={fn} style={{padding:12,borderRadius:12,borderWidth:1,borderColor:secondary?c.line:c.accent,backgroundColor:secondary?c.panel:c.accent,opacity:busy||disabled?.5:1}}><Text style={{color:secondary?c.ink:c.accentInk,fontWeight:'700',textAlign:'center'}}>{s}</Text></Pressable>;
+ return <View style={{gap:10,padding:16,borderWidth:1,borderRadius:18,borderColor:c.line,backgroundColor:c.panel}}><Text style={{color:c.ink,fontSize:19,fontWeight:'700'}}>Asset manuali</Text><Text style={{color:c.muted,lineHeight:20}}>Valutazioni inserite a mano, indipendenti da Scalable. Il piano di correzione usa solo il valore broker o lo storico ETF, senza aggiungere questi asset.</Text>
+ {!enabled?label('Completa prima la migrazione iniziale.'):!edit?<>{btn('Aggiungi asset manuale',()=>prepare())}{active.map(h=><Pressable key={h.holding_id} onPress={()=>prepare(h)} style={{borderTopWidth:1,borderColor:c.line,paddingTop:10,gap:3}}>{label(String(h.payload.name??'Asset'))}<Text style={{color:c.muted}}>Quantità {h.quantity} · Prezzo {euro(h.payload.price)} · Modifica</Text></Pressable>)}{archived>0&&label('Asset archiviati: '+archived+' · storico conservato')}</>:<>{label(edit.revision?'Modifica asset · revisione '+edit.revision:'Nuovo asset')}
+ {!archive&&([{key:'name',label:'Nome'},{key:'quantity',label:'Quantità'},{key:'average_price',label:'Prezzo medio unitario €'},{key:'price',label:'Prezzo attuale unitario €'}] as {key:keyof Values;label:string}[]).map(f=><View key={f.key} style={{gap:4}}>{label(f.label)}<TextInput accessibilityLabel={f.label} value={values[f.key]} onChangeText={v=>setValues(old=>({...old,[f.key]:v}))} editable={!busy&&!pending} keyboardType={f.key==='name'?'default':'decimal-pad'} style={field}/></View>)}
+ {archive&&<>{label('L’asset non sarà più incluso nelle posizioni attive. Tutte le revisioni restano salvate. Digita ARCHIVIA.')}<TextInput value={confirm} onChangeText={setConfirm} editable={!busy&&!pending} autoCapitalize="characters" style={field}/></>}
+ {btn(pending?'Ripeti richiesta identica':archive?'Conferma archiviazione':'Salva asset',()=>void run(save),archive&&confirm!=='ARCHIVIA')}{edit.revision>0&&!archive&&!pending&&btn('Archivia asset',()=>setArchive(true),false,true)}{btn(pending?'Ricarica e abbandona richiesta':'Annulla',()=>void run(async()=>{if(pending)await onSaved();retry.current=null;setPending(false);setEdit(null);}),false,true)}</>}
+ {message&&label(message)}</View>;
+}
+type Movement={source:string;external_id:string;occurred_at:string|null;payload:Record<string,unknown>};
+export function Transactions({c,total}:{c:Theme;total:number}){
+ const [page,setPage]=useState(0),[data,setData]=useState<{total:number;items:Movement[]}|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[selected,setSelected]=useState('');const live=useRef(true);
+ useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
+ async function load(p:number){if(busy)return;setBusy(true);setMessage('');try{const r=await client.rpc('pac_v2_transactions',{p_offset:p*50,p_limit:50});if(r.error)throw r.error;if(!Number.isInteger(r.data?.total)||!Array.isArray(r.data.items))throw Error('Risposta non valida');if(live.current){setPage(p);setData(r.data);setSelected('');}}catch(e){if(live.current)setMessage(err(e));}finally{if(live.current)setBusy(false);}}
+ const text=(s:string,muted=false)=><Text style={{color:muted?c.muted:c.ink,lineHeight:20}}>{s}</Text>;
+ const btn=(s:string,p:number,disabled=false)=><Pressable disabled={busy||disabled} onPress={()=>void load(p)} style={{padding:12,borderRadius:10,borderWidth:1,borderColor:c.line,opacity:busy||disabled?.5:1}}>{text(s)}</Pressable>;
+ const scalar=(p:Record<string,unknown>,keys:string[])=>{for(const k of keys){const v=p[k];if(typeof v==='string'&&v.trim()||typeof v==='number')return String(v);}return '';};
+ return <View style={{gap:10,padding:16,borderWidth:1,borderRadius:18,borderColor:c.line,backgroundColor:c.panel}}><Text style={{color:c.ink,fontSize:19,fontWeight:'700'}}>Movimenti</Text>{text('Archivio importato · '+total+' movimenti',true)}{!data?btn('Visualizza movimenti',0):<>{data.items.length===0&&text('Nessun movimento presente.',true)}{data.items.map(t=>{const key=t.source+':'+t.external_id,p=t.payload;const date=t.occurred_at??scalar(p,['date','timestamp','timestampUtc','executedAt','bookingDate']);const name=scalar(p,['name','instrumentName','description','isin','symbol']);const kind=scalar(p,['type','transactionType','side']);const amount=scalar(p,['amount','totalAmount','netAmount','value']);const cur=scalar(p,['currency','currencyCode']);return <Pressable key={key} onPress={()=>setSelected(selected===key?'':key)} style={{borderTopWidth:1,borderColor:c.line,paddingTop:9,gap:4}}>{text([kind,name].filter(Boolean).join(' · ')||'Movimento '+t.source)}{text([date,amount?amount+(cur?' '+cur:''):''].filter(Boolean).join(' · ')||'Data o importo non disponibili',true)}{selected===key&&<Text selectable style={{color:c.muted,fontSize:12}}>{JSON.stringify(p,null,2)}</Text>}</Pressable>;})}{text('Pagina '+(page+1)+' · '+data.total+' movimenti',true)}<View style={{flexDirection:'row',gap:8}}>{btn('Precedente',page-1,page===0)}{btn('Successiva',page+1,(page+1)*50>=data.total)}{btn('Aggiorna',0)}</View></>}{busy&&text('Caricamento…',true)}{message&&text(message)}</View>;
+}
