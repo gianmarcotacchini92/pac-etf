@@ -1,0 +1,13 @@
+begin;
+insert into auth.users(id) values ('ab123456-1234-4234-8234-123456789abc'),('ab123456-1234-4234-8234-123456789abd');
+insert into auth.mfa_factors(id,user_id,factor_type,status,created_at,updated_at) values ('ab123456-1234-4234-8234-123456789abe','ab123456-1234-4234-8234-123456789abd','totp','verified',now(),now());
+insert into pac_etf.monthly_history(owner_id,month,revision,observed,payload,operation_id) values ('ab123456-1234-4234-8234-123456789abc','2024-01-01',1,100,'{}','ab123456-1234-4234-8234-123456789ab1'),('ab123456-1234-4234-8234-123456789abd','2024-01-01',1,200,'{}','ab123456-1234-4234-8234-123456789ab2');
+set local role authenticated;
+select set_config('request.jwt.claims','{"sub":"ab123456-1234-4234-8234-123456789abc","role":"authenticated","aal":"aal1"}',true);
+do $$ begin if not pac_etf.session_allowed() or jsonb_array_length(public.pac_v2_read()->'months')<>1 or public.pac_v2_read()->'months'->0->>'observed'<>'100' then raise exception 'FAIL optional login or ownership';end if; if (public.pac_v2_export_text()::jsonb->>'owner_id')<>auth.uid()::text then raise exception 'FAIL export';end if;end $$;
+select set_config('request.jwt.claims','{"sub":"ab123456-1234-4234-8234-123456789abd","role":"authenticated","aal":"aal1"}',true);
+do $$ begin if pac_etf.session_allowed() or (select count(*) from pac_etf.monthly_history)<>0 then raise exception 'FAIL enrolled bypass';end if;begin perform public.pac_v2_read();raise exception 'FAIL RPC bypass';exception when insufficient_privilege then null;end;end $$;
+select set_config('request.jwt.claims','{"sub":"ab123456-1234-4234-8234-123456789abd","role":"authenticated","aal":"aal2"}',true);
+do $$ begin if not pac_etf.session_allowed() or public.pac_v2_read()->'months'->0->>'observed'<>'200' then raise exception 'FAIL enrolled MFA';end if;end $$;
+reset role;select 'PASS: password-only for unenrolled account, MFA enforced when enrolled, owner isolation, backup' as result,has_function_privilege('anon','pac_etf.session_allowed()','EXECUTE') as anon_execute,has_table_privilege('authenticated','pac_etf.monthly_history','UPDATE') as direct_update;
+rollback;
