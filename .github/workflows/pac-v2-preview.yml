@@ -36,8 +36,6 @@ jobs:
           node-version: '22'
       - name: Install dependencies
         run: |
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          node -e "console.log('PAC_SECURE_STORE_LOCK='+JSON.stringify(require('./package-lock.json').packages['node_modules/expo-secure-store']))"
           npm ci --no-audit --no-fund
       - name: Test import preview and encryption
         run: npm test
