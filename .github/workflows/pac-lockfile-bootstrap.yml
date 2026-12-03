@@ -1,0 +1,48 @@
+name: Pin verified PAC ETF dependency lock
+on:
+  push:
+    branches: [v2-supabase]
+    paths: ['.github/workflows/pac-lockfile-bootstrap.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pin:
+    if: github.ref == 'refs/heads/v2-supabase'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: v2-supabase
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: pac-etf-package-lock
+          run-id: 47139321307
+          github-token: ${{ github.token }}
+          path: .verified-lock
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Pin exact lock from passing web build
+        shell: bash
+        run: |
+          set -euo pipefail
+          git show bf6a3596b5adbfdfeed5adb31bf0c32021faf782:package.json > "$RUNNER_TEMP/verified-package.json"
+          cmp package.json "$RUNNER_TEMP/verified-package.json"
+          if [ -f package-lock.json ]; then
+            cmp package-lock.json .verified-lock/package-lock.json
+            exit 0
+          fi
+          cp .verified-lock/package-lock.json package-lock.json
+          npm ci --ignore-scripts --no-audit --no-fund
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- package-lock.json
+          git commit -m "build: pin dependencies from verified 0.1.4 build"
+          git push origin HEAD:refs/heads/v2-supabase
