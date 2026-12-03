@@ -1,0 +1,12 @@
+import {webcrypto} from 'node:crypto';
+import assert from 'node:assert/strict';
+import {encryptBackup,decryptBackup} from './backup-crypto.mjs';
+const b={format:'pac-etf-backup',version:1,owner_id:'synthetic',tables:{monthly_history:[{observed:123.45}]}};
+const p='synthetic password only';
+const e=await encryptBackup(b,p,webcrypto);
+assert.deepEqual(await decryptBackup(e,p,webcrypto),b);
+await assert.rejects(decryptBackup(e,'different password',webcrypto));
+await assert.rejects(decryptBackup({...e,data:(e.data[0]==='0'?'1':'0')+e.data.slice(1)},p,webcrypto));
+await assert.rejects(decryptBackup({...e,iterations:1},p,webcrypto));
+const f=await encryptBackup(b,p,webcrypto);assert.notEqual(e.salt,f.salt);assert.notEqual(e.iv,f.iv);
+console.log('PASS: encrypted roundtrip, wrong password, tampering, invalid KDF, random salt and IV');
