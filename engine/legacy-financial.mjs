@@ -33,3 +33,24 @@ export function projectLegacyGoal(start,monthly,annualRatePct,goal){
  for(let m=1;m<=1200;m++){value=value*(1+rate)+monthly;if(!Number.isFinite(value))throw Error('Projection overflow');if(value>=goal)return m;}
  return null;
 }
+
+ // Preview a new month using precisely the legacy rule, never rewrite an existing month.
+export function previewMonthlyPac(observed,previousEtf,reserve,cfg){
+ if(![observed,previousEtf,reserve].every(Number.isFinite)||observed<0||previousEtf<0)throw Error('Valori PAC non validi');
+ const valid=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v));
+ if(!cfg||![cfg.budget,cfg.target,cfg.minInvest].every(valid))throw Error('Regole PAC mancanti');
+ const budget=Number(cfg.budget),target=Number(cfg.target),min=Number(cfg.minInvest);
+ if(budget<0||target<0||min<0||min>budget)throw Error('Regole PAC non valide');
+ const performance=observed-previousEtf,needed=target-performance;
+ const round=n=>Math.round((n+Number.EPSILON)*100)/100;
+ const invest=round(needed<=min?min:needed<=budget?needed:budget+Math.min(needed-budget,Math.max(0,reserve)));
+ const fromLiq=round(Math.max(0,invest-budget)),toLiq=round(Math.max(0,budget-invest));
+ return {performance,invest,toLiq,fromLiq,deposit:round(invest+toLiq-fromLiq),shortfall:Math.max(0,needed-invest),reserveAfter:reserve+toLiq-fromLiq,endValue:observed+invest};
+}
+export function projectGoalSeries(start,monthly,annualRatePct,goal){
+ const horizon=projectLegacyGoal(start,monthly,annualRatePct,goal);
+ const limit=Math.min(600,Math.max(12,Math.ceil((horizon??600)*1.15))),step=Math.max(1,Math.ceil(limit/90));
+ const rate=annualRatePct/1200;let value=start;const points=[];
+ for(let m=0;m<=limit;m++){if(!Number.isFinite(value))throw Error('Projection overflow');if(m%step===0||m===limit)points.push({month:m,value,contributed:start+monthly*m,goal});value=value*(1+rate)+monthly;}
+ return points;
+}
