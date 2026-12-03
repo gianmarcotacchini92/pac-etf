@@ -11,7 +11,7 @@ create table pac_etf.monthly_history (
   revision integer not null check (revision>0),
   previous_revision integer,
   archived boolean not null default false,
-  observed numeric not null check (observed >= 0 and observed < 1e15),
+  observed numeric not null check (abs(observed) < 1e15),
   payload jsonb not null check (jsonb_typeof(payload)='object'),
   operation_id uuid not null,
   created_at timestamptz not null default now(),
