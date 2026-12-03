@@ -8,7 +8,7 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "build": "expo export --platform web",
-    "test": "node migration/legacy-preview.test.mjs && node security/backup-crypto.test.mjs && node engine/legacy-financial.test.mjs"
+    "test": "node migration/legacy-preview.test.mjs && node security/backup-crypto.test.mjs && node engine/legacy-financial.test.mjs && node engine/broker-preview.test.mjs && node security/backup-compat.test.mjs"
   },
   "dependencies": {
     "expo": "~54.0.0",
