@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {createSessionStorage,MAX_IDLE} from './session-storage.mjs';
+let time=1000000000;const m=new Map();const io={read:async k=>m.get(k)??null,write:async(k,v)=>m.set(k,v),remove:async k=>m.delete(k)};
+let s=createSessionStorage(io,()=>time);const k=s.sessionKey;
+await s.begin();await s.setItem(k,'token1');
+s=createSessionStorage(io,()=>time);assert.equal(await s.getItem(k),'token1');
+time+=MAX_IDLE-1000;await s.setItem(k,'refresh');assert.equal(await s.getItem(k),'refresh');
+time+=1000;assert.equal(await s.getItem(k),null);await s.setItem(k,'stale');assert.equal(await s.getItem(k),null);
+await s.begin();await s.setItem(k,'new');time+=MAX_IDLE-1;assert.equal(await s.touch(),true);time+=MAX_IDLE-1;assert.equal(await s.getItem(k),'new');
+await s.removeItem(k);assert.equal(await s.getItem(k),null);await s.setItem(k,'late refresh');assert.equal(await s.getItem(k),null);
+await s.begin();await s.setItem(k,'clock');time-=1000;assert.equal(await s.getItem(k),null);
+console.log('PASS: restart, sliding activity, exact expiry, refresh cannot renew or resurrect, logout, clock rollback');
