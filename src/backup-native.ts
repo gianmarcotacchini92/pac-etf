@@ -1,0 +1,13 @@
+import * as Crypto from 'expo-crypto';
+import {gcm} from '@noble/ciphers/aes';
+import {pbkdf2Async} from '@noble/hashes/pbkdf2';
+import {sha256} from '@noble/hashes/sha256';
+import {bytesToHex,hexToBytes,utf8ToBytes,bytesToUtf8} from '@noble/ciphers/utils';
+// Preserve exact database JSON text, including numeric precision.
+const FORMAT='pac-etf-encrypted-backup',VERSION=1,ITERATIONS=600000,MAX=12000000;
+const aad=utf8ToBytes(FORMAT+':'+VERSION+':PBKDF2-SHA256:'+ITERATIONS+':AES-256-GCM');
+function validHex(v:unknown,min:number,max=min):v is string{return typeof v==='string'&&v.length>=min*2&&v.length<=max*2&&v.length%2===0&&/^[a-f0-9]+$/.test(v);}
+async function keyFor(password:string,salt:Uint8Array){if(password.length<12||password.length>1024)throw Error('Password da 12 a 1024 caratteri');const bytes=utf8ToBytes(password);try{return await pbkdf2Async(sha256,bytes,salt,{c:ITERATIONS,dkLen:32});}finally{bytes.fill(0);}}
+export function inspectBackup(raw:string,owner:string){const b=JSON.parse(raw);if(!b||b.format!=='pac-etf-backup'||b.version!==1||b.owner_id!==owner||!b.tables||typeof b.tables!=='object')throw Error('Backup non valido o di un altro account');const names=['monthly_history','holdings','transactions','portfolio_snapshots','quotes','rule_revisions','import_batches','write_receipts'];if(Object.keys(b.tables).length!==names.length||names.some(n=>!Array.isArray(b.tables[n])))throw Error('Struttura backup non valida');return names.map(name=>({name,count:b.tables[name].length}));}
+export async function encryptText(raw:string,password:string){const plain=utf8ToBytes(raw);try{if(plain.length>MAX)throw Error('Backup troppo grande');const salt=Crypto.getRandomBytes(16),iv=Crypto.getRandomBytes(12),k=await keyFor(password,salt);try{return JSON.stringify({format:FORMAT,version:VERSION,kdf:'PBKDF2-SHA256',iterations:ITERATIONS,cipher:'AES-256-GCM',salt:bytesToHex(salt),iv:bytesToHex(iv),data:bytesToHex(gcm(k,iv,aad).encrypt(plain))});}finally{k.fill(0);}}finally{plain.fill(0);}}
+export async function decryptText(raw:string,password:string){if(raw.length>MAX*2+4096)throw Error('Backup troppo grande');const f=JSON.parse(raw);if(f.format!==FORMAT||f.version!==VERSION||f.kdf!=='PBKDF2-SHA256'||f.iterations!==ITERATIONS||f.cipher!=='AES-256-GCM'||!validHex(f.salt,16)||!validHex(f.iv,12)||!validHex(f.data,16,MAX+16))throw Error('Formato backup non valido');const k=await keyFor(password,hexToBytes(f.salt));let plain:Uint8Array|undefined;try{plain=gcm(k,hexToBytes(f.iv),aad).decrypt(hexToBytes(f.data));return bytesToUtf8(plain);}catch{throw Error('Password errata o file alterato');}finally{k.fill(0);plain?.fill(0);}}
