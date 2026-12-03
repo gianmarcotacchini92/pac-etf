@@ -41,8 +41,9 @@ revoke all on function public.pac_v2_save_manual_asset(uuid,uuid,uuid,integer,bo
 grant execute on function public.pac_v2_save_manual_asset(uuid,uuid,uuid,integer,boolean,jsonb) to authenticated;
 create function public.pac_v2_transactions(p_offset integer default 0,p_limit integer default 50) returns jsonb
 language plpgsql stable security invoker set search_path='' as $$
-declare u uuid:=pac_etf.require_owner();
+declare u uuid:=auth.uid();
 begin
+ if not pac_etf.session_allowed() then raise exception 'PAC_MFA_REQUIRED' using errcode='42501';end if;
  if p_offset is null or p_offset<0 or p_offset>1000000 or p_limit is null or p_limit not between 1 and 100 then raise exception 'PAC_INVALID_PAGE';end if;
  return jsonb_build_object('total',(select count(*) from pac_etf.transactions where owner_id=u),'items',(select coalesce(jsonb_agg(to_jsonb(x) order by occurred_at desc nulls last,created_at desc,source,external_id),'[]'::jsonb) from (select source,external_id,occurred_at,created_at,payload from pac_etf.transactions where owner_id=u order by occurred_at desc nulls last,created_at desc,source,external_id offset p_offset limit p_limit) x));
 end $$;
