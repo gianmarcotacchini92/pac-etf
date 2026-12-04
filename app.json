@@ -2,15 +2,21 @@
   "expo": {
     "name": "PAC ETF 2.0 Preview",
     "slug": "pac-etf-v2",
-    "version": "0.1.5",
+    "version": "0.1.6",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "it.pacetf.preview",
-      "versionCode": 6
+      "versionCode": 7,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/pac-etf-icon.png",
+        "backgroundColor": "#19212C"
+      }
     },
     "web": {
-      "bundler": "metro"
-    }
+      "bundler": "metro",
+      "favicon": "./assets/pac-etf-icon.png"
+    },
+    "icon": "./assets/pac-etf-icon.png"
   }
 }
